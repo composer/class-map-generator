@@ -75,6 +75,9 @@ class PhpFileParser
         $contents = $p->clean();
         unset($p);
 
+        // nothing after __halt_compiler() is PHP code, it is the data of the file
+        $contents = Preg::replace('{\b(?<![\\\\$:>])__halt_compiler\s*+\(.*}is', '', $contents);
+
         Preg::matchAll('{
             (?:
                  \b(?<![\\\\$:>])(?P<type>class|interface|trait'.$extraTypes.') \s++ (?P<name>[a-zA-Z_\x7f-\xff:][a-zA-Z0-9_\x7f-\xff:\-]*+)
