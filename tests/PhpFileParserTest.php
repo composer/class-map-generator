@@ -47,6 +47,7 @@ class PhpFileParserTest extends TestCase
             'empty file' => ['empty.php', []],
             'hash inside a shell string' => ['shell-hash.php', ['ShellHash\Real']],
             'close tag inside a shell string' => ['shell-close-tag.php', ['ShellClose\Real']],
+            'data after __halt_compiler()' => ['halt-compiler.php', ['HaltCompiler\Real']],
         ];
     }
 
