@@ -47,6 +47,8 @@ class PhpFileParserTest extends TestCase
             'empty file' => ['empty.php', []],
             'hash inside a shell string' => ['shell-hash.php', ['ShellHash\Real']],
             'close tag inside a shell string' => ['shell-close-tag.php', ['ShellClose\Real']],
+            'comments after the keyword' => ['comment-after-keyword.php', ['CommentAfterKeyword\Real', 'CommentAfterKeyword\RealInterface']],
+            'only class with a comment after the keyword' => ['comment-after-keyword-only.php', ['CommentAfterKeywordOnly\Real']],
         ];
     }
 
