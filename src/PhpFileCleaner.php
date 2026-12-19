@@ -125,6 +125,8 @@ class PhpFileCleaner
 
                     if ($this->peek('*')) {
                         $this->skipComment();
+                        // a comment separates tokens like a space, e.g. in class/* comment */Foo
+                        $clean .= ' ';
                         continue;
                     }
                 }
