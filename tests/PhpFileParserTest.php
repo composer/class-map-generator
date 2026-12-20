@@ -43,6 +43,7 @@ class PhpFileParserTest extends TestCase
             'attributes' => ['attributes.php', ['Attributes\Real']],
             // Invalid PHP, a comment cannot split a keyword
             'comment-spliced keyword' => ['comment-spliced-keyword.php', []],
+            'multiple declarations with comments' => ['multi-declaration.php', ['Example\FirstType', 'Example\SecondType']],
             'docblock class names' => ['docblock.php', ['Docblock\Real']],
             'empty file' => ['empty.php', []],
             'hash inside a shell string' => ['shell-hash.php', ['ShellHash\Real']],
