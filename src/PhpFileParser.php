@@ -71,10 +71,16 @@ class PhpFileParser
             return [];
         }
 
-        try {
-            $matches = self::matchDeclarations($contents);
-        } catch (PcreException $e) {
-            // e.g. backtrack or JIT stack limit reached, the cleaner works around those
+        // the single pass regex is only faster than the cleaner when PCRE can JIT compile it
+        $matches = null;
+        if (filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
+            try {
+                $matches = self::matchDeclarations($contents);
+            } catch (PcreException $e) {
+                // e.g. JIT stack limit reached, the cleaner needs much less from the regex engine
+            }
+        }
+        if (null === $matches) {
             $matches = self::matchDeclarationsUsingCleaner($contents, $rawContents);
         }
 
