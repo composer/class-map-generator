@@ -116,7 +116,8 @@ class PhpFileCleaner
                     continue;
                 }
 
-                if ($char === '#' && $this->rawContents && (PHP_VERSION_ID < 80000 || !$this->peek('['))) {
+                // #[ is always seen as an attribute, so that code written for PHP 8+ is parsed the same on older versions
+                if ($char === '#' && $this->rawContents && !$this->peek('[')) {
                     $this->skipToNewline(true);
                     continue;
                 }

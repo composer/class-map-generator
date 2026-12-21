@@ -13,6 +13,7 @@
 namespace Composer\ClassMapGenerator;
 
 use RuntimeException;
+use Composer\Pcre\PcreException;
 use Composer\Pcre\Preg;
 
 /**
@@ -37,7 +38,7 @@ class PhpFileParser
 
         // Use @ here instead of Silencer to actively suppress 'unhelpful' output
         // @link https://github.com/composer/composer/pull/4886
-        // Avoid a tokenizer pass when the cleaner can process the original source.
+        // Avoid a tokenizer pass when the original source can be read.
         $rawContents = true;
         $contents = \function_exists('file_get_contents') ? @file_get_contents($path) : false;
         if ($contents === false || $contents === '') {
@@ -66,31 +67,33 @@ class PhpFileParser
         }
 
         // return early if there is no chance of matching anything in this file
-        Preg::matchAllStrictGroups('{\b(?:class|interface|trait'.$extraTypes.')(?:\s|/[*/]|#)}i', $contents, $matches);
-        if ([] === $matches[0]) {
+        if (!Preg::isMatch('{\b(?:class|interface|trait'.$extraTypes.')(?:\s|/[*/]|#)}i', $contents)) {
             return [];
         }
 
-        $p = new PhpFileCleaner($contents, \count($matches[0]), $rawContents);
-        $contents = $p->clean();
-        unset($p);
-
-        // nothing after __halt_compiler() is PHP code, it is the data of the file
-        $contents = Preg::replace('{\b(?<![\\\\$:>])__halt_compiler\s*+\(.*}is', '', $contents);
-
-        Preg::matchAll('{
-            (?:
-                 \b(?<![\\\\$:>])(?P<type>class|interface|trait'.$extraTypes.') \s++ (?P<name>[a-zA-Z_\x7f-\xff:][a-zA-Z0-9_\x7f-\xff:\-]*+)
-               | \b(?<![\\\\$:>])(?P<ns>namespace) (?P<nsname>\s++[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+(?:\s*+\\\\\s*+[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+)*+)? \s*+ [\{;]
-            )
-        }ix', $contents, $matches);
+        // the single pass regex is only faster than the cleaner when PCRE can JIT compile it
+        $matches = null;
+        if (\function_exists('ini_get') && filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
+            try {
+                $matches = self::matchDeclarations($contents);
+            } catch (PcreException $e) {
+                // e.g. JIT stack limit reached, the cleaner needs much less from the regex engine
+            }
+        }
+        if (null === $matches) {
+            $matches = self::matchDeclarationsUsingCleaner($contents, $rawContents);
+        }
 
         $classes = [];
         $namespace = '';
 
-        for ($i = 0, $len = \count($matches['type']); $i < $len; ++$i) {
+        for ($i = 0, $len = \count($matches['type'] ?? []); $i < $len; ++$i) {
             if (isset($matches['ns'][$i]) && $matches['ns'][$i] !== '') {
-                $namespace = str_replace([' ', "\t", "\r", "\n"], '', (string) $matches['nsname'][$i]) . '\\';
+                $nsName = (string) $matches['nsname'][$i];
+                if (strpbrk($nsName, '/#') !== false) {
+                    $nsName = Preg::replace('{/\*.*?\*/|(?://|\#)[^\r\n]*+}s', '', $nsName);
+                }
+                $namespace = str_replace([' ', "\t", "\r", "\n"], '', $nsName) . '\\';
             } else {
                 $name = $matches['name'][$i];
                 \assert(\is_string($name));
@@ -127,6 +130,94 @@ class PhpFileParser
         }
 
         return $classes;
+    }
+
+    /**
+     * Finds the class and namespace declarations in a single pass over the source
+     *
+     * @return array<int|string, list<string|null>>
+     * @throws PcreException
+     */
+    private static function matchDeclarations(string $contents): array
+    {
+        static $regex = null;
+
+        $start = strpos($contents, '<?');
+        if (false === $start) {
+            return [];
+        }
+
+        if (null === $regex) {
+            // #[ is always seen as an attribute, so that code written for PHP 8+ is parsed the same on older versions
+            $lineComment = '(?: // | \#(?!\[) )';
+            $label = '[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*+';
+            $word = '[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+';
+
+            // Everything which is not a declaration is consumed and discarded using (*SKIP)(*FAIL),
+            // so that keywords within strings, comments or inline HTML never match
+            $regex = '{
+                (?(DEFINE)
+                    (?<cmt> /\* [^*]*+ (?: \*(?!/) [^*]*+ )*+ (?: \*/ | \z ) )
+                    (?<lcmt> '.$lineComment.' [^\r\n?]*+ (?: \?(?!>) [^\r\n?]*+ )*+ )
+                    (?<ws> (?: \s++ | (?&cmt) | (?&lcmt) )++ )
+                    (?<ows> (?: \s++ | (?&cmt) | (?&lcmt) )*+ )
+                )
+                # ordinary code which can not start a declaration
+                  [^\'"`<?/\#cCiItTeEnN_]++ (*SKIP)(*FAIL)
+                | (?:
+                    # strings
+                      \' [^\'\\\\]*+ (?: \\\\. [^\'\\\\]*+ )*+ (?: \' | \z )
+                    | "  [^"\\\\]*+  (?: \\\\. [^"\\\\]*+ )*+  (?: "  | \z )
+                    | `  [^`\\\\]*+  (?: \\\\. [^`\\\\]*+ )*+  (?: `  | \z )
+                    # heredoc/nowdoc, up to a line starting with the closing label, which is case-sensitive
+                    | (?-i: <<<[ \t]*+ ([\'"]?) ('.$label.') \g{-2} (?:\r\n|\n|\r)
+                      (?: [ \t]*+ (?! \g{-1} (?![a-zA-Z0-9_\x80-\xff]) ) [^\r\n]*+ [\r\n]++ )*+
+                      (?: [ \t]*+ \g{-1} | [^\r\n]*+ \z ) )
+                    # inline HTML
+                    | \?> (?: [^<]++ | <(?!\?) )*+ (?: <\? | \z )
+                    # nothing after __halt_compiler() is PHP code, it is the data of the file
+                    | \b(?<![\\\\$:>]) __halt_compiler \s*+ \( .*+
+                    | (?&cmt)
+                    | (?&lcmt)
+                  ) (*SKIP)(*FAIL)
+                | \b(?<![\\\\$:>])(?P<type>class|interface|trait'.self::getExtraTypes().') (?&ws) (?P<name>[a-zA-Z_\x7f-\xff:][a-zA-Z0-9_\x7f-\xff:\-]*+)
+                | \b(?<![\\\\$:>])(?P<ns>namespace) (?P<nsname>(?&ws)'.$word.'(?:(?&ows)\\\\(?&ows)'.$word.')*+)? (?&ows) [\{;]
+                # any other identifier
+                | [a-zA-Z0-9_\x7f-\xff]++ (*SKIP)(*FAIL)
+            }xis';
+        }
+
+        Preg::matchAll($regex, $contents, $matches, 0, $start + 2);
+
+        return $matches;
+    }
+
+    /**
+     * Slower alternative to matchDeclarations() which strips strings and comments in PHP code
+     * first and thus needs much less from the regex engine
+     *
+     * @return array<int|string, list<string|null>>
+     */
+    private static function matchDeclarationsUsingCleaner(string $contents, bool $rawContents): array
+    {
+        $extraTypes = self::getExtraTypes();
+
+        Preg::matchAllStrictGroups('{\b(?:class|interface|trait'.$extraTypes.')(?:\s|/[*/]|#)}i', $contents, $matches);
+        $p = new PhpFileCleaner($contents, \count($matches[0]), $rawContents);
+        $contents = $p->clean();
+        unset($p);
+
+        // nothing after __halt_compiler() is PHP code, it is the data of the file
+        $contents = Preg::replace('{\b(?<![\\\\$:>])__halt_compiler\s*+\(.*}is', '', $contents);
+
+        Preg::matchAll('{
+            (?:
+                 \b(?<![\\\\$:>])(?P<type>class|interface|trait'.$extraTypes.') \s++ (?P<name>[a-zA-Z_\x7f-\xff:][a-zA-Z0-9_\x7f-\xff:\-]*+)
+               | \b(?<![\\\\$:>])(?P<ns>namespace) (?P<nsname>\s++[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+(?:\s*+\\\\\s*+[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+)*+)? \s*+ [\{;]
+            )
+        }ix', $contents, $matches);
+
+        return $matches;
     }
 
     private static function getExtraTypes(): string
