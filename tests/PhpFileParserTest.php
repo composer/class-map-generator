@@ -82,6 +82,7 @@ class PhpFileParserTest extends TestCase
             'hash comment ending at a close tag' => ['hash-close-tag.php', ['HashClose\Real']],
             'slash comment ending at a close tag' => ['slash-close-tag.php', ['SlashClose\Real']],
             'attributes' => ['attributes.php', ['Attributes\Real']],
+            'attribute on the same line as the class' => ['attribute-same-line.php', ['AttributeSameLine\Real', 'AttributeSameLine\Other']],
             // Invalid PHP, a comment cannot split a keyword
             'comment-spliced keyword' => ['comment-spliced-keyword.php', []],
             'multiple declarations with comments' => ['multi-declaration.php', ['Example\FirstType', 'Example\SecondType']],

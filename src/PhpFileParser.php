@@ -148,8 +148,8 @@ class PhpFileParser
         }
 
         if (null === $regex) {
-            // #[ starts an attribute and not a comment as of PHP 8
-            $lineComment = PHP_VERSION_ID < 80000 ? '(?: // | \# )' : '(?: // | \#(?!\[) )';
+            // #[ is always seen as an attribute, so that code written for PHP 8+ is parsed the same on older versions
+            $lineComment = '(?: // | \#(?!\[) )';
             $label = '[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*+';
             $word = '[a-zA-Z_\x7f-\xff][a-zA-Z0-9_\x7f-\xff]*+';
 
