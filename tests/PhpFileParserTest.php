@@ -92,6 +92,7 @@ class PhpFileParserTest extends TestCase
             'close tag inside a shell string' => ['shell-close-tag.php', ['ShellClose\Real']],
             'comments after the keyword' => ['comment-after-keyword.php', ['CommentAfterKeyword\Real', 'CommentAfterKeyword\RealInterface']],
             'only class with a comment after the keyword' => ['comment-after-keyword-only.php', ['CommentAfterKeywordOnly\Real']],
+            'heredoc labels in a different case' => ['heredoc-label-case.php', ['HeredocLabelCase\Real']],
             'data after __halt_compiler()' => ['halt-compiler.php', ['HaltCompiler\Real']],
         ];
     }

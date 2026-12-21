@@ -73,7 +73,7 @@ class PhpFileParser
 
         // the single pass regex is only faster than the cleaner when PCRE can JIT compile it
         $matches = null;
-        if (filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
+        if (\function_exists('ini_get') && filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
             try {
                 $matches = self::matchDeclarations($contents);
             } catch (PcreException $e) {
@@ -169,10 +169,10 @@ class PhpFileParser
                       \' [^\'\\\\]*+ (?: \\\\. [^\'\\\\]*+ )*+ (?: \' | \z )
                     | "  [^"\\\\]*+  (?: \\\\. [^"\\\\]*+ )*+  (?: "  | \z )
                     | `  [^`\\\\]*+  (?: \\\\. [^`\\\\]*+ )*+  (?: `  | \z )
-                    # heredoc/nowdoc, up to a line starting with the closing label
-                    | <<<[ \t]*+ ([\'"]?) ('.$label.') \g{-2} (?:\r\n|\n|\r)
+                    # heredoc/nowdoc, up to a line starting with the closing label, which is case-sensitive
+                    | (?-i: <<<[ \t]*+ ([\'"]?) ('.$label.') \g{-2} (?:\r\n|\n|\r)
                       (?: [ \t]*+ (?! \g{-1} (?![a-zA-Z0-9_\x80-\xff]) ) [^\r\n]*+ [\r\n]++ )*+
-                      (?: [ \t]*+ \g{-1} | [^\r\n]*+ \z )
+                      (?: [ \t]*+ \g{-1} | [^\r\n]*+ \z ) )
                     # inline HTML
                     | \?> (?: [^<]++ | <(?!\?) )*+ (?: <\? | \z )
                     # nothing after __halt_compiler() is PHP code, it is the data of the file
