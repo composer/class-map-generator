@@ -32,6 +32,47 @@ class PhpFileParserTest extends TestCase
     }
 
     /**
+     * @dataProvider provideRawSourceFiles
+     * @param list<string> $expected
+     */
+    public function testCleanerFallbackFindsTheSameDeclarations(string $file, array $expected): void
+    {
+        $contents = (string) file_get_contents(__DIR__ . '/Fixtures/raw-source/' . $file);
+
+        $regex = new \ReflectionMethod(PhpFileParser::class, 'matchDeclarations');
+        $cleaner = new \ReflectionMethod(PhpFileParser::class, 'matchDeclarationsUsingCleaner');
+        if (PHP_VERSION_ID < 80100) {
+            $regex->setAccessible(true);
+            $cleaner->setAccessible(true);
+        }
+
+        $regexMatches = $regex->invoke(null, $contents);
+        $cleanerMatches = $cleaner->invoke(null, $contents, true);
+
+        foreach (['type', 'name', 'ns'] as $group) {
+            self::assertSame(self::matched($cleanerMatches, $group), self::matched($regexMatches, $group), $group);
+        }
+    }
+
+    /**
+     * @param mixed $matches
+     * @return list<string>
+     */
+    private static function matched($matches, string $group): array
+    {
+        $result = [];
+        if (\is_array($matches) && isset($matches[$group]) && \is_array($matches[$group])) {
+            foreach ($matches[$group] as $value) {
+                if (\is_string($value) && '' !== $value) {
+                    $result[] = $value;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * @return array<string, array{string, list<string>}>
      */
     public static function provideRawSourceFiles(): array
